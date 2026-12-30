@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Капля топлива (как в GWM перед шкалой уровня топлива). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="16dp"
+    android:viewportWidth="16"
+    android:viewportHeight="16">
+    <path
+        android:fillColor="#2F6BFF"
+        android:pathData="M8,1.5 C8,1.5 12.5,6.4 12.5,9.6 C12.5,12.2 10.5,14 8,14 C5.5,14 3.5,12.2 3.5,9.6 C3.5,6.4 8,1.5 8,1.5 Z" />
+</vector>

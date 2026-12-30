@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Абстрактный седан в профиль (без фона): тёмный силуэт + блики, как в стиле GWM. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="400dp"
+    android:height="150dp"
+    android:viewportWidth="400"
+    android:viewportHeight="150">
+
+    <!-- Тень под машиной -->
+    <path
+        android:fillColor="#1F000000"
+        android:pathData="M40,128 Q200,140 360,128 Q200,134 40,128 Z" />
+
+    <!-- Кузов: длинный седан -->
+    <path
+        android:fillColor="#2A2F36"
+        android:pathData="M30,104 L38,86 Q44,76 60,72 L104,62 Q128,48 168,44 L246,44 Q276,46 300,60 L336,74 Q358,80 366,90 L372,104 Q372,112 362,112 L40,112 Q30,112 30,104 Z" />
+
+    <!-- Окна (салон) -->
+    <path
+        android:fillColor="#D9E2EA"
+        android:pathData="M118,64 L160,50 L236,50 Q262,52 284,64 L300,74 L118,74 Z" />
+    <path
+        android:fillColor="#2A2F36"
+        android:pathData="M176,50 L182,50 L182,74 L176,74 Z" />
+
+    <!-- Колёса -->
+    <path
+        android:fillColor="#12161A"
+        android:pathData="M92,112 m-22,0 a22,22 0 1,0 44,0 a22,22 0 1,0 -44,0" />
+    <path
+        android:fillColor="#12161A"
+        android:pathData="M300,112 m-22,0 a22,22 0 1,0 44,0 a22,22 0 1,0 -44,0" />
+    <path
+        android:fillColor="#8A97A6"
+        android:pathData="M92,112 m-11,0 a11,11 0 1,0 22,0 a11,11 0 1,0 -22,0" />
+    <path
+        android:fillColor="#8A97A6"
+        android:pathData="M300,112 m-11,0 a11,11 0 1,0 22,0 a11,11 0 1,0 -22,0" />
+
+    <!-- Фары и линия порога -->
+    <path
+        android:fillColor="#F2F6FA"
+        android:pathData="M352,86 L366,88 L366,94 L350,92 Z" />
+    <path
+        android:fillColor="#F2F6FA"
+        android:pathData="M38,86 L50,84 L50,90 L38,92 Z" />
+    <path
+        android:fillColor="#5A6570"
+        android:pathData="M110,96 L330,96 L330,99 L110,99 Z" />
+</vector>

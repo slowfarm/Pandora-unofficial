@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Полоски сигнала как в GWM: 3 столбика, растущие слева направо,
+     стоят вплотную, нижние края на одной линии. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="16dp"
+    android:viewportWidth="20"
+    android:viewportHeight="16">
+    <path
+        android:fillColor="#2F6BFF"
+        android:pathData="M1,11 L4,11 L4,15 L1,15 Z" />
+    <path
+        android:fillColor="#2F6BFF"
+        android:pathData="M5,7 L8,7 L8,15 L5,15 Z" />
+    <path
+        android:fillColor="#2F6BFF"
+        android:pathData="M9,3 L12,3 L12,15 L9,15 Z" />
+</vector>

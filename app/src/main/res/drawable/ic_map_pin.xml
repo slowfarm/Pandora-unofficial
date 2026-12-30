@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Метка машины на карте: синяя капля-пин, белый круг с машиной. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="60dp"
+    android:viewportWidth="48"
+    android:viewportHeight="60">
+    <path
+        android:fillColor="#22000000"
+        android:pathData="M24,58 C30,58 36,55 38,52 C34,56 29,57 24,57 C19,57 14,56 10,52 C12,55 18,58 24,58 Z" />
+    <path
+        android:fillColor="#2F6BFF"
+        android:pathData="M24,2 C14.6,2 7,9.6 7,19 C7,30.5 24,50 24,50 C24,50 41,30.5 41,19 C41,9.6 33.4,2 24,2 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M24,9 C16,9 9.5,15.5 9.5,23.5 C9.5,31.5 16,38 24,38 C32,38 38.5,31.5 38.5,23.5 C38.5,15.5 32,9 24,9 Z" />
+    <!-- Машинка: стандартный глиф (прямоугольный кузов + кабина). -->
+    <path
+        android:fillColor="#2F6BFF"
+        android:pathData="M13,26.5 L14.6,21.2 C14.9,20.2 15.8,19.5 16.9,19.5 L31.1,19.5 C32.2,19.5 33.1,20.2 33.4,21.2 L35,26.5 L35,29.2 L33.5,29.2 L33.5,30.6 C33.5,31.1 33.1,31.5 32.6,31.5 L31.2,31.5 C30.7,31.5 30.3,31.1 30.3,30.6 L30.3,29.2 L17.7,29.2 L17.7,30.6 C17.7,31.1 17.3,31.5 16.8,31.5 L15.4,31.5 C14.9,31.5 14.5,31.1 14.5,30.6 L14.5,29.2 L13,29.2 Z M17.2,21.8 L16.2,25.6 L31.8,25.6 L30.8,21.8 Z" />
+</vector>

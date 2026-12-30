@@ -1,0 +1,29 @@
+# Gradle / Kotlin
+.gradle/
+.gradle-home/
+.kotlin/
+build/
+app/build/
+build/
+local.properties
+*.iml
+
+# Android Studio / IntelliJ
+.idea/
+*.hprof
+captures/
+.cxx/
+
+# Local key material and signing stores
+keystore/
+*.jks
+*.keystore
+key.properties
+
+# Reverse-engineering / local artifacts
+jadx/
+apk/
+
+# OS
+.DS_Store
+Thumbs.db
