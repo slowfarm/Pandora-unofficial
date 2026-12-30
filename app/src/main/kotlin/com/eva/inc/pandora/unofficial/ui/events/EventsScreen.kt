@@ -111,7 +111,7 @@ internal fun EventRow(item: LentaItem) {
     } else {
         e?.eventId2
     }
-    val title = EventTitles.title(item.type, id1) ?: EventTitles.UNKNOWN
+    val title = EventTitles.sessionTitle(item.type, id1, e?.sessionText) ?: EventTitles.UNKNOWN
     val subtitle = EventTitles.subtitle(item.type, id1, id2)
     val color = eventColor(item.type, id1)
 

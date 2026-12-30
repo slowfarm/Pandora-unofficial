@@ -272,6 +272,10 @@ data class LentaEvent(
     @SerialName("engine_rpm") val engineRpm: Int? = null,
     /** Служебные события (type=1): правило, значение, координаты, направление/событие метаданных. */
     val values: LentaEventValues? = null,
+    /** Только локально (счётчик сессии): текст события из изменений состояния, не из API. */
+    @kotlinx.serialization.Transient val sessionText: String? = null,
+    /** Только локально: событие добавлено по смене состояния, а не пришло из WS/ленты. */
+    @kotlinx.serialization.Transient val localSession: Boolean = false,
 )
 
 @Serializable

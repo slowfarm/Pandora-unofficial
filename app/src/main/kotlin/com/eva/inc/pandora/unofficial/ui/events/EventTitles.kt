@@ -273,6 +273,19 @@ object EventTitles {
         else -> id1?.let { titles[it] }
     }
 
+    /**
+     * Заголовок для событий текущей сессии счётчика главного экрана, собранных
+     * из изменений состояния, а не из ленты API: там нет отдельных кодов для
+     * дверей/капота/багажника, поэтому их объединяет код 11, а прочие
+     * изменения (закрытие, сброс тревоги) — код 3 с текстом из [subtitle].
+     */
+    fun sessionTitle(itemType: Int?, id1: Int?, sessionText: String?): String? = when {
+        itemType == 1 -> title(itemType, id1)
+        sessionText != null -> sessionText
+        id1 == 11 -> "Дверь, капот или багажник"
+        else -> title(itemType, id1)
+    }
+
     /** Подзаголовок: eventid2 (или направление для геозоны). */
     fun subtitle(itemType: Int?, id1: Int?, id2: Int?): String? {
         if (itemType == 1) {

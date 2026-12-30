@@ -20,14 +20,16 @@ import com.eva.inc.pandora.unofficial.core.LentaEvent
 import com.eva.inc.pandora.unofficial.core.LentaItem
 import com.eva.inc.pandora.unofficial.core.LentaPaging
 import com.eva.inc.pandora.unofficial.core.PandoraRepository
+import com.eva.inc.pandora.unofficial.core.StateEvent
 import com.eva.inc.pandora.unofficial.core.StatusDto
 import com.eva.inc.pandora.unofficial.core.UnauthorizedException
 import com.eva.inc.pandora.unofficial.core.WsClient
 import com.eva.inc.pandora.unofficial.core.WsEvent
-import com.eva.inc.pandora.unofficial.core.demoEvents
+import com.eva.inc.pandora.unofficial.core.demoSessionEvents
 import com.eva.inc.pandora.unofficial.core.detectStateEvents
 import com.eva.inc.pandora.unofficial.core.mergeOver
 import com.eva.inc.pandora.unofficial.core.stateEventText
+import com.eva.inc.pandora.unofficial.ui.events.EventTitles
 
 data class MainUiState(
     val demo: Boolean = false,
@@ -41,7 +43,12 @@ data class MainUiState(
     val commandSending: Int? = null,
     val commandResult: String? = null,
     val lastSync: Long = 0L,
-    /** Последние события ленты /api/lenta (для счётчика и BottomSheet). */
+    /**
+     * События ТЕКУЩЕЙ сессии (для счётчика на главном экране и BottomSheet):
+     * только те, что пришли по WebSocket «event» / изменениям состояния
+     * за время, пока открыто приложение. Старые события из /api/lenta
+     * сюда не попадают — история есть во вкладке «События».
+     */
     val events: List<LentaItem> = emptyList(),
 )
 
@@ -91,17 +98,24 @@ class MainViewModel(
 
     private companion object {
         const val TOAST_DURATION_MS = 1800L
+
+        /** Сколько событий сессии держим в счётчике главного экрана. */
+        const val MAX_SESSION_EVENTS = 100
     }
 
-    /** Переход в демо-режим: только локальные данные, никаких сетевых вызовов. */
+    /**
+     * Переход в демо-режим: только локальные данные, никаких сетевых вызовов.
+     * Лента /api/lenta в демо не показывается в счётчике — только события сессии.
+     */
     fun enterDemo() {
         wsJob?.cancel()
-        _ui.value = demoState().copy(demo = true, events = demoEvents(null))
+        _ui.value = demoState().copy(demo = true, events = demoSessionEvents())
     }
 
     /**
      * Применяет новый статус и уведомляет о значимых изменениях состояния
-     * (двигатель, охрана, багажник, тревога). Возвращает обновлённое состояние.
+     * (двигатель, охрана, багажник, тревога). Каждое такое изменение — это
+     * и системное уведомление, и запись в счётчике главного экрана.
      */
     internal fun applyStatus(
         status: StatusDto?,
@@ -115,10 +129,134 @@ class MainViewModel(
             state = next,
             lastSync = lastSync,
         )
-        val deviceName = _ui.value.currentDevice?.name ?: _ui.value.currentDevice?.model ?: "Автомобиль"
-        events.forEach { event ->
-            onNotify?.invoke(deviceName, stateEventText(event))
+        // Каждое изменение состояния — уведомление и строка в счётчике.
+        // Если вслед за ним придёт то же событие из WS «event», строка будет
+        // заменена событием ленты (см. replaceSupersededStateEvent) — одна
+        // строка на одно событие.
+        events.forEach { event -> notifySessionEvent(event) }
+    }
+
+    /**
+     * Единая точка для событий сессии: системное уведомление + запись в счётчик
+     * главного экрана одним и тем же текстом. То, что уходит в уведомления,
+     * ровно то и появляется в списке.
+     */
+    private fun notifySessionEvent(event: StateEvent, eventId: Long? = null) {
+        val text = sessionEventLabel(event)
+        onNotify?.invoke(deviceName, text)
+        if (_ui.value.demo) return
+        val now = System.currentTimeMillis() / 1000
+        addSessionEvent(
+            LentaItem(
+                type = 0,
+                time = now,
+                obj = LentaEvent(
+                    id = eventId,
+                    dtime = now,
+                    eventId1 = eventIdOf(event),
+                    eventId2 = eventId2Of(event),
+                    devId = _ui.value.currentDevice?.id,
+                    type = 0,
+                    sessionText = text,
+                    localSession = true,
+                ),
+            ),
+            dedupe = false,
+        )
+    }
+
+    private val deviceName: String
+        get() = _ui.value.currentDevice?.name ?: _ui.value.currentDevice?.model ?: "Автомобиль"
+
+    /** Текст события из WS в том же виде, что и в строке счётчика (и в уведомлении). */
+    private fun sessionEventTitle(item: LentaItem): String {
+        val e = item.obj
+        val isService = item.type == 1
+        val id1 = if (isService) e?.type else e?.eventId1
+        val id2 = if (isService) {
+            if (e?.type == 5) e?.values?.direction else e?.values?.event
+        } else {
+            e?.eventId2
         }
+        val title = EventTitles.sessionTitle(item.type, id1, e?.sessionText) ?: EventTitles.UNKNOWN
+        val subtitle = EventTitles.subtitle(item.type, id1, id2)
+        return if (subtitle != null) "$title: $subtitle" else title
+    }
+
+    /**
+     * Добавляет событие в счётчик сессии (новые — сверху). Дубль из ленты API
+     * отсекается по [LentaPaging.key] — но два одинаковых события состояния
+     * в одну секунду (сняли и поставили на охрану) сохраняются оба: у каждого
+     * свой порядковый номер [eventSeq]. Обработчик WS сравнивает по базовому ключу.
+     */
+    private fun addSessionEvent(item: LentaItem, dedupe: Boolean) {
+        val base = LentaPaging.key(item)
+        val known = _ui.value.events.mapTo(HashSet()) { baseKeyOf(it) }
+        if (dedupe && base in known) return
+        val e = item.obj
+        val tagged = item.copy(
+            obj = e?.copy(id = e.id ?: ++eventSeq),
+        )
+        _ui.value = _ui.value.copy(
+            events = (listOf(tagged) + _ui.value.events).take(MAX_SESSION_EVENTS),
+        )
+    }
+
+    /**
+     * Событие ленты пришло вслед за сменой состояния. Убирает из счётчика
+     * «локальную» запись с тем же смыслом (охрана, двигатель, тревога, багажник),
+     * чтобы в списке осталась одна строка — с данными ленты API.
+     */
+    private fun replaceSupersededStateEvent(item: LentaItem) {
+        val ev = item.obj ?: return
+        val id1 = if (item.type == 1) ev.type else ev.eventId1
+        val stateEvent = when (id1) {
+            1 -> StateEvent.ALARM_ARMED
+            2 -> StateEvent.ALARM_DISARMED
+            4 -> StateEvent.ENGINE_STARTED
+            5 -> StateEvent.ENGINE_STOPPED
+            3 -> StateEvent.ALARM_TRIGGERED
+            17 -> StateEvent.TRUNK_OPENED
+            else -> null
+        } ?: return
+        val current = _ui.value.events
+        val index = current.indexOfFirst {
+            it.obj?.localSession == true && it.obj.sessionText == sessionEventLabel(stateEvent)
+        }
+        if (index < 0) return
+        _ui.value = _ui.value.copy(events = current.toMutableList().apply { removeAt(index) })
+    }
+
+    /** Базовый ключ события для дедупликации (без порядкового номера). */
+    private fun baseKeyOf(item: LentaItem): String = LentaPaging.key(item)
+
+    private var eventSeq = 0L
+
+    /** Короткий текст события сессии (в строке счётчика / BottomSheet). */
+    private fun sessionEventLabel(event: StateEvent): String = when (event) {
+        StateEvent.ALARM_RESET -> "Тревога сброшена"
+        StateEvent.TRUNK_CLOSED -> "Багажник закрыт"
+        StateEvent.HOOD_OPENED -> "Капот открыт"
+        StateEvent.HOOD_CLOSED -> "Капот закрыт"
+        else -> stateEventText(event)
+    }
+
+    /** eventid2 (подзаголовок в ленте, см. EventTitles) — источник события. */
+    private fun eventId2Of(event: StateEvent): Int? = when (event) {
+        StateEvent.TRUNK_CLOSED, StateEvent.HOOD_OPENED, StateEvent.HOOD_CLOSED -> 12
+        else -> null
+    }
+
+    /** eventid1 из ленты (см. EventTitles) для события смены состояния. */
+    private fun eventIdOf(event: StateEvent): Int = when (event) {
+        StateEvent.ENGINE_STARTED -> 4
+        StateEvent.ENGINE_STOPPED -> 5
+        StateEvent.ALARM_ARMED -> 1
+        StateEvent.ALARM_DISARMED -> 2
+        StateEvent.TRUNK_OPENED -> 17
+        StateEvent.ALARM_TRIGGERED -> 3
+        StateEvent.TRUNK_CLOSED, StateEvent.HOOD_OPENED,
+        StateEvent.HOOD_CLOSED, StateEvent.ALARM_RESET -> 3
     }
 
     fun start(initialDeviceId: Long?) {
@@ -176,16 +314,14 @@ class MainViewModel(
         }
     }
 
-    /** Загружает свежую ленту событий (для счётчика и BottomSheet на главной). */
+    /**
+     * Лента из /api/lenta в счётчик главного экрана НЕ попадает: счётчик показывает
+     * только события, произошедшие в ходе текущей сессии (см. [MainUiState.events]).
+     * История ленты доступна во вкладке «События».
+     */
     private suspend fun loadEvents(deviceId: Long) {
-        try {
-            val events = repository.lenta(deviceId)
-            _ui.value = _ui.value.copy(events = events)
-        } catch (e: UnauthorizedException) {
-            _ui.value = _ui.value.copy(error = e.message ?: "Сессия истекла")
-        } catch (_: Exception) {
-            // Лента — вспомогательная: ошибка не должна ломать главный экран.
-        }
+        // Намеренно ничего не загружаем: старые события из API не должны
+        // показываться в счётчике на главном экране.
     }
 
     private fun startWs(deviceId: Long) {
@@ -251,17 +387,24 @@ class MainViewModel(
                 scheduleToastDismiss()
             }
             "event" -> {
-                // Новое событие ленты из WS: добавляем в начало списка.
+                // Новое событие из WS (произошло прямо сейчас, в ходе сессии):
+                // добавляем в список счётчика. Время — момент получения, если
+                // в сообщении оно не указано.
                 val ev = runCatching {
                     ApiFactory.json.decodeFromString(LentaEvent.serializer(), data)
                 }.getOrNull() ?: return
                 if (ev.devId != null && ev.devId != deviceId) return
-                val item = LentaItem(type = ev.type ?: 0, time = ev.time ?: ev.dtime, obj = ev)
-                val key = LentaPaging.key(item)
-                val known = _ui.value.events.mapTo(HashSet()) { LentaPaging.key(it) }
-                if (key !in known) {
-                    _ui.value = _ui.value.copy(events = listOf(item) + _ui.value.events)
-                }
+                val time = ev.time ?: ev.dtime ?: (System.currentTimeMillis() / 1000)
+                val item = LentaItem(type = ev.type ?: 0, time = time, obj = ev)
+                // Уже есть в счётчике — не дублируем.
+                if (baseKeyOf(item) in _ui.value.events.mapTo(HashSet()) { baseKeyOf(it) }) return
+                // Событие пришло из ленты: если по смене состояния за последние
+                // секунды уже стоит запись того же типа (например, «Охрана снята»),
+                // заменяем её этим событием — одна строка на одно событие.
+                replaceSupersededStateEvent(item)
+                // Новое событие сессии: системное уведомление + строка в счётчике.
+                onNotify?.invoke(deviceName, sessionEventTitle(item))
+                addSessionEvent(item, dedupe = true)
             }
         }
     }
@@ -306,7 +449,6 @@ class MainViewModel(
     /** Системное уведомление о результате команды (если задан onNotify). */
     private fun notifyCommandResult(text: String?) {
         val body = text?.takeIf { it.isNotBlank() } ?: return
-        val deviceName = _ui.value.currentDevice?.name ?: _ui.value.currentDevice?.model ?: "Автомобиль"
         onNotify?.invoke(deviceName, body)
     }
 

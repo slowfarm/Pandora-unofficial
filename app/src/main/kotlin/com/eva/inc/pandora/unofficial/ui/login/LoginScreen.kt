@@ -124,7 +124,7 @@ fun LoginScreen(
         }
         Spacer(Modifier.height(20.dp))
         Text(
-            text = "Pandora",
+            text = "Pandora Unofficial",
             style = MaterialTheme.typography.displaySmall,
             color = TextPrimary,
         )

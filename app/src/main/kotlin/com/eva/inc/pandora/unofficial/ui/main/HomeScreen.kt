@@ -69,6 +69,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -153,8 +155,23 @@ fun HomeScreen(
     // Локальный порядок плиток; ключ не привязан к параметру, иначе сохранение
     // в сессию (пересборка) сбрасывало бы раскладку и режим редактирования.
     var orderState by remember { mutableStateOf(quickOrder) }
-    // Раскрыта ли «Панель быстрого доступа» — при раскрытии тулбар сворачивается.
-    var quickExpanded by remember { mutableStateOf(false) }
+    // Диалог со списком событий счётчика (нижний лист). Сама строка-состояние
+    // теперь прокручивается вместе со списком.
+    var showStateEvents by remember { mutableStateOf(false) }
+    // Тулбар (шапка + «машина») сворачивается при прокрутке вниз и
+    // разворачивается при возврате к началу списка — кнопка «Больше» его
+    // больше не трогает.
+    var toolbarCollapsed by remember { mutableStateOf(false) }
+    // Раскрыта ли «Панель быстрого доступа» (кнопка «Больше») — на тулбар не влияет.
+    var quickPanelExpanded by remember { mutableStateOf(false) }
+    val listScroll = rememberScrollState()
+    // Без порогов: любая прокрутка вниз (offset > 0) сворачивает тулбар,
+    // возврат к верху списка (offset == 0) — разворачивает.
+    LaunchedEffect(listScroll) {
+        snapshotFlow { listScroll.value }
+            .distinctUntilChanged()
+            .collect { offset -> toolbarCollapsed = offset > 0 }
+    }
 
     Box(Modifier.fillMaxSize().background(Graphite)) {
         Column(Modifier.fillMaxSize()) {
@@ -163,7 +180,7 @@ fun HomeScreen(
                 deviceName = state.currentDevice?.name ?: state.currentDevice?.model,
                 demo = state.demo,
                 wsConnected = state.wsConnected,
-                collapsed = quickExpanded,
+                collapsed = toolbarCollapsed,
                 onInfo = { showCarState = true },
                 onLogout = onLogout,
             )
@@ -180,7 +197,7 @@ fun HomeScreen(
                         synced = state.lastSync > 0,
                         carImage = carImage,
                         onChangeCarImage = onChangeCarImage,
-                        collapsed = quickExpanded,
+                        collapsed = toolbarCollapsed,
                         events = state.events,
                     )
                 }
@@ -189,10 +206,12 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(listScroll),
             ) {
-                // Отступ от «тулбара» (шапка + машина) до панели быстрого доступа.
-                Spacer(Modifier.height(12.dp))
+                // Отступ от «тулбара» (шапка + машина) до строки состояния/панели:
+                // в свёрнутом тулбаре он больше, чтобы строка «На охране» не
+                // прилипала к карточке машины.
+                Spacer(Modifier.height(if (toolbarCollapsed) 16.dp else 12.dp))
             when {
                 state.loading && state.devices.isEmpty() -> LoadingBlock()
                 state.error != null && state.devices.isEmpty() -> EmptyState(
@@ -208,6 +227,45 @@ fun HomeScreen(
                 else -> {
                     val device = state.currentDevice
                     if (device != null) {
+                                                // Строка-состояние с числом, как «(1) Дверь багажника открыта» в GWM.
+                        // Нажатие открывает диалог со списком событий своей сессии.
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(CardDark)
+                                .border(1.dp, SurfaceStroke, RoundedCornerShape(16.dp))
+                                .clickable { showStateEvents = true }
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val (_, summary) = stateOpenings(state.state)
+                            val eventCount = state.events.size
+                            Box(
+                                Modifier.size(26.dp).background(
+                                    if (state.state?.alarm == true) Danger else TextPrimary, CircleShape
+                                ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = eventCount.toString(),
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = summary.ifEmpty { "События" },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (state.state?.alarm == true) {
+                                StatusPill(text = "Тревога", color = Danger)
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
                         QuickAccess(
                             state = state.state,
                             sending = state.commandSending,
@@ -215,8 +273,8 @@ fun HomeScreen(
                             onCommand = onCommand,
                             order = orderState,
                             onReorder = { orderState = it; onQuickOrderChange(it) },
-                            expanded = quickExpanded,
-                            onExpandedChange = { quickExpanded = it },
+                            expanded = quickPanelExpanded,
+                            onExpandedChange = { quickPanelExpanded = it },
                         )
                         Spacer(Modifier.height(18.dp))
                         CardsRow(
@@ -251,6 +309,10 @@ fun HomeScreen(
                 }
             }
             }
+        }
+
+        if (showStateEvents) {
+            EventsBottomSheet(events = state.events, onDismiss = { showStateEvents = false })
         }
 
         // GWM-стиль: всплывающее сообщение по центру экрана после команды.
@@ -372,7 +434,6 @@ private fun Hero(
     val fuel = status?.fuel?.takeIf { it > 0 }
     val bigValue = fuel ?: status?.mileage?.toInt()
     var showSkinPicker by remember { mutableStateOf(false) }
-    var showStateEvents by remember { mutableStateOf(false) }
 
     // Панель «Панель быстрого доступа» свёрнута (collapsed = false) — hero
     // развёрнут: высокий, машина крупная по центру под блоком топлива, кнопка
@@ -380,11 +441,15 @@ private fun Hero(
     // меньше, у правого края карточки, на уровне показателей топлива, кнопки нет.
     // Высота блока показателей (число + иконки + шкала), измеряется на лету.
     var metricHeightPx by remember { mutableStateOf(0) }
+    // Высота блока показателей вместе с чипом «Парковка» — при сжатии он
+    // остаётся видимым, поэтому сворачиваемся до этой высоты, а не только шкалы.
+    var metricWithChipPx by remember { mutableStateOf(0) }
     // Отступ блока от верха карточки — одинаковый в обоих состояниях (прибит к верху).
     val heroTopPadding = 14.dp
-    // Свёрнутая карточка сжимается ровно до высоты блока + отступы сверху и снизу.
+    // Свёрнутая карточка сжимается ровно до высоты блока (с чипом) + отступы сверху и снизу.
     val collapsedHeight = with(LocalDensity.current) {
-        metricHeightPx / density + heroTopPadding.value * 2
+        val h = if (metricWithChipPx > 0) metricWithChipPx else metricHeightPx
+        h / density + heroTopPadding.value * 2
     }.dp
     val heroHeight by androidx.compose.animation.core.animateDpAsState(
         targetValue = if (collapsed) collapsedHeight else 256.dp,
@@ -556,7 +621,7 @@ private fun Hero(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(start = 34.dp, top = heroTopPadding)
-                    .onSizeChanged { metricHeightPx = it.height },
+                    .onSizeChanged { metricWithChipPx = it.height },
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
@@ -610,6 +675,11 @@ private fun Hero(
                         )
                     }
                 }
+                // Чип «Парковка» — сразу под шкалой топлива, внутри тулбар-карточки,
+                // слева (тот же отступ 34dp, что у иконки со ступеньками связи).
+                // Видим и в свёрнутом тулбаре.
+                Spacer(Modifier.height(if (collapsed) 4.dp else 8.dp))
+                ParkingChip(status = status, compact = collapsed)
             }
 
             if (!synced) {
@@ -621,83 +691,26 @@ private fun Hero(
             }
         }
 
-        // Как в GWM: под машиной только чип «Парковка» (координаты — в карточке ниже).
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 36.dp, vertical = if (collapsed) 4.dp else 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            val hasLocation = status?.x != null && status?.y != null
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(if (hasLocation) AccentDim else CardDark2)
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (hasLocation) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_map_pin),
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                }
-                Text(
-                    text = if (hasLocation) "Парковка" else "Местонахождение недоступно",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (hasLocation) Accent else TextSecondary,
-                )
-            }
-        }
-
-        // Строка-состояние с числом, как «(1) Дверь багажника открыта» в GWM.
-        // Нажатие открывает диалог со списком активных событий этого счётчика.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(CardDark)
-                .border(1.dp, SurfaceStroke, RoundedCornerShape(16.dp))
-                .clickable { showStateEvents = true }
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val (_, summary) = stateOpenings(state)
-            val eventCount = events.size
-            Box(
-                Modifier.size(26.dp).background(
-                    if (state?.alarm == true) Danger else TextPrimary, CircleShape
-                ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = eventCount.toString(),
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = summary.ifEmpty { "События" },
-                style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary,
-                modifier = Modifier.weight(1f),
-            )
-            if (state?.alarm == true) {
-                StatusPill(text = "Тревога", color = Danger)
-            }
-        }
-
         if (showSkinPicker) {
             CarSkinDialog(current = carImage, onPick = { onChangeCarImage(it) }, onDismiss = { showSkinPicker = false })
         }
 
-        if (showStateEvents) {
-            EventsBottomSheet(events = events, onDismiss = { showStateEvents = false })
-        }
     }
+}
+
+/**
+ * «Парковка» (или «Местонахождение недоступно») под шкалой топлива.
+ * Без фона/обводки и внутренних отступов: выровнена по левому краю
+ * блока показателей (34dp от края экрана — как иконка связи).
+ */
+@Composable
+private fun ParkingChip(status: StatusDto?, compact: Boolean = false) {
+    val hasLocation = status?.x != null && status?.y != null
+    Text(
+        text = if (hasLocation) "Парковка" else "Местонахождение недоступно",
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (hasLocation) Accent else TextSecondary,
+    )
 }
 
 /**
@@ -740,6 +753,12 @@ private fun EventsBottomSheet(
                     "Событий пока нет",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Здесь появятся события, которые произойдут, пока приложение открыто",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextTertiary,
                 )
             } else {
                 androidx.compose.foundation.lazy.LazyColumn(

@@ -39,3 +39,27 @@ internal fun demoEvents(to: Long?): List<LentaItem> {
         )
     }.take(LentaPaging.PAGE_SIZE)
 }
+
+/**
+ * Демо-события текущей сессии (для счётчика на главном экране): маленькая
+ * «живая» лента за последние минуты — аналог того, что пришло бы по WS,
+ * пока приложение открыто. История из [demoEvents] в счётчик не попадает.
+ */
+internal fun demoSessionEvents(): List<LentaItem> {
+    val now = System.currentTimeMillis() / 1000
+    fun at(minAgo: Long, id1: Int, id2: Int?) = LentaItem(
+        type = 0,
+        time = now - minAgo * 60,
+        obj = LentaEvent(
+            dtime = now - minAgo * 60,
+            devId = 1234567890,
+            eventId1 = id1,
+            eventId2 = id2,
+        ),
+    )
+    return listOf(
+        at(1, 14, 1),
+        at(4, 1, 1),
+        at(8, 2, 3),
+    )
+}
